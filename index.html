@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>REDACT — Face Anonymizer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Bebas+Neue&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0a;
+    --surface: #111;
+    --border: #2a2a2a;
+    --accent: #ff3c3c;
+    --accent2: #ff9500;
+    --text: #e8e8e8;
+    --muted: #555;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px 80px;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(255,255,255,0.012) 2px,
+      rgba(255,255,255,0.012) 4px
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .noise {
+    position: fixed;
+    inset: 0;
+    opacity: 0.04;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 48px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(64px, 12vw, 120px);
+    letter-spacing: 0.05em;
+    line-height: 1;
+    color: var(--text);
+    position: relative;
+    display: inline-block;
+  }
+
+  .logo .redline {
+    position: absolute;
+    left: -8px;
+    right: -8px;
+    top: 50%;
+    height: 6px;
+    background: var(--accent);
+    transform: translateY(-50%) rotate(-1deg);
+    z-index: -1;
+  }
+
+  .tagline {
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-top: 12px;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 860px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Upload Zone */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    background: var(--surface);
+    border-radius: 4px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: #1a0f0f;
+  }
+
+  .upload-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .upload-icon {
+    font-size: 48px;
+    margin-bottom: 16px;
+    display: block;
+    filter: grayscale(1) opacity(0.4);
+  }
+
+  .upload-text {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    letter-spacing: 0.1em;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+
+  .upload-sub {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 12px;
+    margin: 20px 0;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .controls label {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    padding: 8px 12px;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+  }
+
+  select:focus { border-color: var(--accent); }
+
+  .btn {
+    font-family: 'Bebas Neue', sans-serif;
+    letter-spacing: 0.15em;
+    font-size: 16px;
+    padding: 10px 28px;
+    border: none;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+
+  .btn:active { transform: scale(0.97); }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .btn-primary:hover { background: #ff5555; }
+
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-secondary:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Canvas area */
+  .canvas-wrapper {
+    display: none;
+    margin-top: 24px;
+    position: relative;
+  }
+
+  .canvas-wrapper.visible { display: block; }
+
+  .canvas-label {
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  canvas {
+    display: block;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    background: #000;
+  }
+
+  /* Status bar */
+  .status {
+    margin-top: 16px;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .status-dot.active {
+    background: var(--accent2);
+    box-shadow: 0 0 6px var(--accent2);
+    animation: pulse 1s infinite;
+  }
+
+  .status-dot.done { background: #4cff82; box-shadow: 0 0 6px #4cff82; }
+  .status-dot.error { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Stats strip */
+  .stats {
+    display: flex;
+    gap: 32px;
+    margin-top: 20px;
+    padding: 16px 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+  }
+
+  .stat-item { display: flex; flex-direction: column; gap: 4px; }
+  .stat-val {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .stat-label { font-size: 10px; color: var(--muted); letter-spacing: 0.2em; text-transform: uppercase; }
+
+  /* Footer actions */
+  .actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 20px;
+    flex-wrap: wrap;
+  }
+
+  /* Loading overlay */
+  .loading-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .loading-overlay.active { display: flex; }
+
+  .spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: 'Bebas Neue', sans-serif;
+    letter-spacing: 0.2em;
+    color: var(--text);
+    font-size: 18px;
+  }
+
+  .model-note {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    margin-top: 4px;
+    padding: 8px 12px;
+    background: rgba(255, 149, 0, 0.08);
+    border-left: 2px solid var(--accent2);
+    display: none;
+  }
+
+  .model-note.visible { display: block; }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+
+<header>
+  <div class="logo">
+    REDACT
+    <span class="redline"></span>
+  </div>
+  <p class="tagline">Automatic Face Anonymizer — Client Side Only</p>
+</header>
+
+<div class="container">
+
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept="image/*">
+    <span class="upload-icon">🔒</span>
+    <p class="upload-text">Drop image here or click to upload</p>
+    <p class="upload-sub">JPG, PNG, WEBP — Processed entirely in your browser</p>
+  </div>
+
+  <div class="model-note" id="modelNote">
+    ⚠ First run: downloading face detection model (~6MB). This is a one-time download cached by your browser.
+  </div>
+
+  <div class="controls" id="controlsPanel" style="display:none">
+    <label>Style</label>
+    <select id="redactStyle">
+      <option value="pixelate">Pixelate</option>
+      <option value="blur">Blur</option>
+      <option value="blackbox">Black Box</option>
+      <option value="redbox">Red Box</option>
+    </select>
+
+    <label style="margin-left:8px">Padding</label>
+    <select id="paddingAmount">
+      <option value="0.1">Tight</option>
+      <option value="0.25" selected>Normal</option>
+      <option value="0.45">Loose</option>
+    </select>
+
+    <button class="btn btn-primary" id="reprocessBtn">↺ REPROCESS</button>
+  </div>
+
+  <div class="canvas-wrapper" id="canvasWrapper">
+    <p class="canvas-label">// Output Preview</p>
+    <div style="position:relative">
+      <canvas id="outputCanvas"></canvas>
+      <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <p class="loading-text">Detecting Faces...</p>
+      </div>
+    </div>
+    <div class="status" id="statusBar">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Waiting...</span>
+    </div>
+    <div class="stats" id="statsBar" style="display:none">
+      <div class="stat-item">
+        <span class="stat-val" id="faceCount">0</span>
+        <span class="stat-label">Faces Redacted</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="procTime">0ms</span>
+        <span class="stat-label">Process Time</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="imgDims">—</span>
+        <span class="stat-label">Image Size</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="downloadBtn">↓ DOWNLOAD REDACTED</button>
+      <button class="btn btn-secondary" id="resetBtn">✕ NEW IMAGE</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- face-api.js from CDN -->
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+<script>
+const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+
+let currentImage = null;
+let detections = [];
+
+const fileInput = document.getElementById('fileInput');
+const uploadZone = document.getElementById('uploadZone');
+const canvasWrapper = document.getElementById('canvasWrapper');
+const outputCanvas = document.getElementById('outputCanvas');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const statsBar = document.getElementById('statsBar');
+const faceCountEl = document.getElementById('faceCount');
+const procTimeEl = document.getElementById('procTime');
+const imgDimsEl = document.getElementById('imgDims');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const controlsPanel = document.getElementById('controlsPanel');
+const modelNote = document.getElementById('modelNote');
+
+// Drag & drop
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) handleFile(file);
+});
+
+fileInput.addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+document.getElementById('reprocessBtn').addEventListener('click', () => {
+  if (currentImage) processImage(currentImage);
+});
+
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'redacted.png';
+  link.href = outputCanvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  currentImage = null;
+  detections = [];
+  canvasWrapper.classList.remove('visible');
+  controlsPanel.style.display = 'none';
+  statsBar.style.display = 'none';
+  fileInput.value = '';
+  setStatus('idle', 'Ready.');
+});
+
+function setStatus(state, msg) {
+  statusDot.className = 'status-dot';
+  if (state === 'loading') statusDot.classList.add('active');
+  if (state === 'done') statusDot.classList.add('done');
+  if (state === 'error') statusDot.classList.add('error');
+  statusText.textContent = msg;
+}
+
+async function loadModels() {
+  modelNote.classList.add('visible');
+  setStatus('loading', 'Loading face detection model...');
+  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+  modelNote.classList.remove('visible');
+}
+
+let modelsLoaded = false;
+
+async function handleFile(file) {
+  if (!modelsLoaded) {
+    await loadModels();
+    modelsLoaded = true;
+  }
+
+  const img = new Image();
+  img.onload = () => {
+    currentImage = img;
+    canvasWrapper.classList.add('visible');
+    controlsPanel.style.display = 'flex';
+    processImage(img);
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+async function processImage(img) {
+  const canvas = outputCanvas;
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+
+  loadingOverlay.classList.add('active');
+  setStatus('loading', 'Detecting faces...');
+  statsBar.style.display = 'none';
+
+  const start = performance.now();
+
+  let results;
+  try {
+    results = await faceapi.detectAllFaces(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }));
+  } catch(e) {
+    loadingOverlay.classList.remove('active');
+    setStatus('error', 'Detection failed: ' + e.message);
+    return;
+  }
+
+  const elapsed = Math.round(performance.now() - start);
+  detections = results;
+
+  // Scale detections to match canvas size
+  const scaleX = img.naturalWidth / img.width;
+  const scaleY = img.naturalHeight / img.height;
+
+  const padding = parseFloat(document.getElementById('paddingAmount').value);
+  const style = document.getElementById('redactStyle').value;
+
+  for (const det of detections) {
+    let { x, y, width, height } = det.box;
+
+    // Apply padding
+    const padX = width * padding;
+    const padY = height * padding;
+    x = Math.max(0, x * scaleX - padX);
+    y = Math.max(0, y * scaleY - padY);
+    width = Math.min(canvas.width - x, width * scaleX + padX * 2);
+    height = Math.min(canvas.height - y, height * scaleY + padY * 2);
+
+    applyRedaction(ctx, x, y, width, height, style);
+  }
+
+  loadingOverlay.classList.remove('active');
+
+  const count = detections.length;
+  if (count === 0) {
+    setStatus('done', 'No faces detected. Try a clearer photo or adjust settings.');
+  } else {
+    setStatus('done', `${count} face${count > 1 ? 's' : ''} redacted successfully.`);
+  }
+
+  faceCountEl.textContent = count;
+  procTimeEl.textContent = elapsed + 'ms';
+  imgDimsEl.textContent = img.naturalWidth + '×' + img.naturalHeight;
+  statsBar.style.display = 'flex';
+}
+
+function applyRedaction(ctx, x, y, w, h, style) {
+  switch(style) {
+    case 'pixelate': {
+      const blockSize = Math.max(8, Math.round(w / 10));
+      for (let bx = x; bx < x + w; bx += blockSize) {
+        for (let by = y; by < y + h; by += blockSize) {
+          const bw = Math.min(blockSize, x + w - bx);
+          const bh = Math.min(blockSize, y + h - by);
+          const sampleX = bx + bw / 2;
+          const sampleY = by + bh / 2;
+          const pixel = ctx.getImageData(sampleX, sampleY, 1, 1).data;
+          ctx.fillStyle = `rgb(${pixel[0]},${pixel[1]},${pixel[2]})`;
+          ctx.fillRect(bx, by, bw, bh);
+        }
+      }
+      break;
+    }
+    case 'blur': {
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = w;
+      tempCanvas.height = h;
+      const tmpCtx = tempCanvas.getContext('2d');
+      tmpCtx.filter = `blur(${Math.round(w / 8)}px)`;
+      tmpCtx.drawImage(ctx.canvas, x, y, w, h, 0, 0, w, h);
+      tmpCtx.filter = 'none';
+      // repeat for stronger effect
+      for (let i = 0; i < 3; i++) {
+        tmpCtx.filter = `blur(${Math.round(w / 8)}px)`;
+        tmpCtx.drawImage(tempCanvas, 0, 0);
+        tmpCtx.filter = 'none';
+      }
+      ctx.drawImage(tempCanvas, 0, 0, w, h, x, y, w, h);
+      break;
+    }
+    case 'blackbox': {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(x, y, w, h);
+      break;
+    }
+    case 'redbox': {
+      ctx.fillStyle = '#ff3c3c';
+      ctx.fillRect(x, y, w, h);
+      // Small lock icon text
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.font = `bold ${Math.round(h * 0.4)}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔒', x + w / 2, y + h / 2);
+      break;
+    }
+  }
+}
+</script>
+</body>
+</html>
